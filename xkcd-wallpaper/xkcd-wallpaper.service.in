@@ -1,0 +1,12 @@
+[Unit]
+Description=Page through an xkcd comic as the desktop wallpaper
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 @DIR@/xkcd_wallpaper.py run --interval @INTERVAL@
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=graphical-session.target
