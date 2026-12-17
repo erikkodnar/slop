@@ -29,6 +29,7 @@ CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / APP
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / APP
 STATE_FILE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / APP / "state.json"
 BG_SCHEMA = "org.gnome.desktop.background"
+EXTENSION_UUID = "xkcd-wallpaper@slop.local"
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 NATIVE_WIDTH = 740      # the comic's width on xkcd.com, in CSS px
@@ -163,6 +164,18 @@ def layout(bands, sizes, start, w, h, zoom, backward=False):
     return chosen[0], chosen[-1] + 1, placements
 
 
+def page_starts(bands, size, monitors, zoom):
+    """First band of every page on the current (rightmost) monitor, from the top."""
+    k = max(m["scale"] for m in monitors)
+    m = max(monitors, key=lambda m: (m["x"], m["y"]))
+    starts = [0]
+    while True:
+        _, end, _ = layout(bands, size, starts[-1], round(m["w"] * k), round(m["h"] * k), zoom * k)
+        if end >= len(bands):
+            return starts
+        starts.append(end)
+
+
 def render(comic, meta, bands, monitors, start, zoom):
     """Compose one image covering all monitors. Returns (image, next start)."""
     k = max(m["scale"] for m in monitors)
@@ -292,7 +305,9 @@ def draw_page(args, step=0):
     serial = state.get("serial", 0) + 1     # a new filename makes GNOME reload it
     path = DATA / f"page-{serial}.png"
     image.save(path, optimize=False)
-    state.update(start=start, serial=serial)
+    starts = page_starts(bands, comic.size, monitors, args.zoom)
+    page = max(i for i, b in enumerate(starts) if b <= start) + 1
+    state.update(start=start, serial=serial, page=page, pages=len(starts))
     set_wallpaper(path, state)
     save_state(state)
     for old in DATA.glob("page-*.png"):
@@ -304,14 +319,30 @@ def run(args):
     from gi.repository import Gio, GLib
     draw_page(args)
     pending = {"id": 0}
+    timer = {"id": 0, "serial": load_state().get("serial")}
+    period = max(10, int(args.interval * 60))
 
     def advance():
         draw_page(args, step=1)
+        timer["serial"] = load_state().get("serial")
         return True
+
+    def restart_timer():
+        if timer["id"]:
+            GLib.source_remove(timer["id"])
+        timer["id"] = GLib.timeout_add_seconds(period, advance)
+
+    def on_state_changed(*_):
+        # A manual step (`next`, `prev`, the top bar stepper) gets a full period on screen.
+        serial = load_state().get("serial")
+        if serial != timer["serial"]:
+            timer["serial"] = serial
+            restart_timer()
 
     def redraw():
         pending["id"] = 0
         draw_page(args)
+        timer["serial"] = load_state().get("serial")
         return False
 
     def on_monitors_changed(*_):
@@ -323,10 +354,17 @@ def run(args):
     bus.signal_subscribe("org.gnome.Mutter.DisplayConfig", "org.gnome.Mutter.DisplayConfig",
                          "MonitorsChanged", "/org/gnome/Mutter/DisplayConfig", None,
                          Gio.DBusSignalFlags.NONE, on_monitors_changed)
-    GLib.timeout_add_seconds(max(10, int(args.interval * 60)), advance)
+    restart_timer()
+    monitor = Gio.File.new_for_path(str(STATE_FILE)).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+    monitor.connect("changed", on_state_changed)
     loop = GLib.MainLoop()
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, loop.quit)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, loop.quit)
+    try:
+        from gi.repository import GLibUnix
+        signal_add = GLibUnix.signal_add
+    except ImportError:
+        signal_add = GLib.unix_signal_add
+    signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, loop.quit)
+    signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, loop.quit)
     loop.run()
 
 
@@ -344,6 +382,16 @@ def restore(_args):
     save_state(state)
 
 
+def enable_extension(_args):
+    """Add the top bar stepper to GNOME's enabled extensions (loads at next login)."""
+    from gi.repository import Gio
+    settings = Gio.Settings.new("org.gnome.shell")
+    enabled = settings.get_strv("enabled-extensions")
+    if EXTENSION_UUID not in enabled:
+        settings.set_strv("enabled-extensions", enabled + [EXTENSION_UUID])
+        Gio.Settings.sync()
+
+
 def preview(args):
     meta, comic = fetch_comic(args.comic)
     bands = find_bands(comic)
@@ -355,7 +403,7 @@ def preview(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["run", "next", "prev", "show", "restore", "preview"])
+    p.add_argument("command", choices=["run", "next", "prev", "show", "restore", "preview", "enable-extension"])
     p.add_argument("out", nargs="?", default="preview.png", help="preview: output file")
     p.add_argument("--comic", type=int, default=3338, help="xkcd number (default 3338)")
     p.add_argument("--interval", type=float, default=3, help="run: minutes per page (default 3)")
@@ -365,7 +413,7 @@ def main():
     p.add_argument("--start", type=int, default=0, help="preview: first band of the current page")
     args = p.parse_args()
     {"run": run, "next": lambda a: draw_page(a, 1), "prev": lambda a: draw_page(a, -1),
-     "show": draw_page, "restore": restore, "preview": preview}[args.command](args)
+     "show": draw_page, "restore": restore, "preview": preview, "enable-extension": enable_extension}[args.command](args)
 
 
 if __name__ == "__main__":

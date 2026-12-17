@@ -1,0 +1,15 @@
+.xkcd-stepper { spacing: 2px; }
+.xkcd-stepper-button {
+  padding: 0 3px;
+  border-radius: 99px;
+  transition-duration: 100ms;
+}
+.xkcd-stepper-button:hover { background-color: rgba(255, 255, 255, 0.14); }
+.xkcd-stepper-button:active { background-color: rgba(255, 255, 255, 0.24); }
+.xkcd-stepper-button StIcon { icon-size: 14px; }
+.xkcd-stepper-label {
+  font-feature-settings: "tnum";
+  min-width: 2.6em;
+  text-align: center;
+}
+.xkcd-stepper-label.busy { color: rgba(255, 255, 255, 0.55); }

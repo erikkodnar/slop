@@ -1,0 +1,7 @@
+{
+  "uuid": "xkcd-wallpaper@slop.local",
+  "name": "xkcd Wallpaper Stepper",
+  "description": "Step the xkcd comic wallpaper back and forward from the top bar.",
+  "shell-version": ["50"],
+  "version-name": "0.1"
+}

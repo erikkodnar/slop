@@ -11,13 +11,17 @@ into a GNOME wallpaper that pages through it, one screenful every few minutes.
   its left the page just before. Plugging in or removing a monitor redraws within
   a couple of seconds.
 - A small grey footer credits the comic and shows which rows are on screen.
+- An optional top bar stepper (`‹ 2/4 ›`) steps pages by click or scroll. Any manual
+  step gives that page a full interval before the next automatic flip.
 
 ## Use
 
     make install            # user service: starts now and at every login (INTERVAL=5 make install for 5 minutes)
+    make install-stepper    # top bar stepper (a GNOME Shell extension; shows after your next login)
     make next / make prev   # step a page by hand
     make status
-    make uninstall          # stop it and put your old wallpaper back
+    make uninstall          # remove both and put your old wallpaper back
+    make sandbox            # test the stepper in a throwaway headless GNOME Shell
 
 Other options: `python3 xkcd_wallpaper.py --help` (`--comic N` for another comic,
 `--zoom` for bigger or smaller panels; set them in the service's ExecStart).
